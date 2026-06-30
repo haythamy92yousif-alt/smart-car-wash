@@ -1,0 +1,453 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ================================================================
+    // HELPER FUNCTIONS
+    // ================================================================
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function userExists() {
+      return signedIn()
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function userDoc() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function role() { return userDoc().role; }
+
+    function centerId() {
+      return "centerId" in userDoc() ? userDoc().centerId : "none";
+    }
+
+    function active() {
+      return userExists()
+        && (
+          ("status" in userDoc() && userDoc().status == "active")
+          || ("isActive" in userDoc() && userDoc().isActive == true)
+        );
+    }
+
+    function isCustomer() { return active() && role() == "customer"; }
+    function isStaff()    { return active() && role() == "staff"; }
+    function isAdmin()    { return active() && role() == "admin"; }
+    function isModerator(){ return active() && role() == "moderator"; }
+
+    function isOwnUser(userId) {
+      return signedIn() && request.auth.uid == userId;
+    }
+
+    function hasCenterId(data) {
+      return "centerId" in data;
+    }
+
+    // ================================================================
+    // USERS
+    // ================================================================
+    match /users/{userId} {
+
+      // Self-registration — role locked to "customer"
+      allow create: if isOwnUser(userId)
+        && request.resource.data.role == "customer"
+        && request.resource.data.fullName is string
+        && request.resource.data.fullName.size() >= 2
+        && request.resource.data.email is string;
+
+      // User reads their own profile
+      allow read: if isOwnUser(userId);
+
+      // User updates safe fields only
+      // Immutable: role, status, email, centerId, createdAt
+      allow update: if isOwnUser(userId)
+        && request.resource.data.role == resource.data.role
+        && request.resource.data.status == resource.data.status
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.email == resource.data.email
+        && request.resource.data.centerId == resource.data.centerId
+        && request.resource.data.fullName is string
+        && request.resource.data.fullName.size() >= 2
+        && request.resource.data.fullName.size() <= 100
+        // Phone is optional — only validate length when a non-empty value is provided.
+        && (
+          !("phoneNumber" in request.resource.data)
+          || request.resource.data.phoneNumber == ""
+          || (request.resource.data.phoneNumber is string
+              && request.resource.data.phoneNumber.size() >= 8
+              && request.resource.data.phoneNumber.size() <= 20)
+        )
+        // Three field names are used across the codebase for profile photos:
+        //   profileImage  — UserModel / auth_service (registration)
+        //   photoUrl      — user_settings_screen, admin settings
+        //   profileImageUrl — staff_dashboard, moderator_settings
+        // All three are allowed to prevent silent permission denials.
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            "fullName", "phoneNumber",
+            "profileImage", "photoUrl", "profileImageUrl",
+            "lastLogin", "updatedAt"
+           ]);
+
+      // Staff reads customer profiles for walk-in lookup
+      allow read: if isStaff()
+        && resource.data.role == "customer";
+
+      // Admin manages staff and customers within their center
+      allow read: if isAdmin()
+        && resource.data.role in ["customer", "staff"]
+        && (!hasCenterId(resource.data) || resource.data.centerId == centerId());
+
+      allow create: if isAdmin()
+        && request.resource.data.role in ["customer", "staff"]
+        && (!hasCenterId(request.resource.data) || request.resource.data.centerId == centerId());
+
+      allow update: if isAdmin()
+        && resource.data.role in ["customer", "staff"]
+        && (!hasCenterId(resource.data) || resource.data.centerId == centerId())
+        && request.resource.data.role in ["customer", "staff"];
+
+      allow delete: if isAdmin()
+        && resource.data.role in ["customer", "staff"]
+        && (!hasCenterId(resource.data) || resource.data.centerId == centerId());
+
+      // Moderator — read-only access to all users for monitoring
+      allow read: if isModerator();
+    }
+
+    // ================================================================
+    // CAR WASH CENTERS
+    // ================================================================
+    match /car_wash_centers/{centerDocId} {
+      // Any authenticated user can read centers (needed for booking flow)
+      allow read: if signedIn();
+
+      // Moderators manage all center records
+      allow create, update, delete: if isModerator();
+
+      // Admin can update only their own center
+      allow update: if isAdmin() && centerDocId == centerId();
+    }
+
+    // ================================================================
+    // SERVICES
+    // ================================================================
+    match /services/{serviceId} {
+      // All authenticated roles can read services
+      allow read: if isCustomer() || isAdmin() || isModerator() || isStaff();
+
+      // Admin manages services for their own center
+      allow create: if isAdmin()
+        && request.resource.data.centerId == centerId()
+        && request.resource.data.price is number
+        && request.resource.data.price > 0;
+
+      allow update, delete: if isAdmin()
+        && resource.data.centerId == centerId();
+
+      // Moderators manage all services
+      allow create, update, delete: if isModerator();
+    }
+
+    // ================================================================
+    // VEHICLES
+    // Note: Two schemas exist in the database.
+    //   Customer-created: vehicleName, vehicleType, plateNumber, color, ownerId, createdAt
+    //   Staff walk-in:    make, model, plateNumber, color, ownerId
+    // The write from staff uses a temp customer auth session, so isCustomer() is true.
+    // Rules validate ownership without restricting which field schema is used.
+    // ================================================================
+    match /vehicles/{vehicleId} {
+
+      // Customer creates vehicle — ownerId must match their UID
+      allow create: if isCustomer()
+        && request.resource.data.ownerId == request.auth.uid
+        && request.resource.data.plateNumber is string
+        && request.resource.data.plateNumber.size() >= 2
+        && request.resource.data.color is string
+        && request.resource.data.color.size() >= 1;
+
+      // Customer reads and deletes their own vehicles
+      allow read, delete: if isCustomer()
+        && resource.data.ownerId == request.auth.uid;
+
+      // Customer updates their own vehicle — ownerId is immutable
+      allow update: if isCustomer()
+        && resource.data.ownerId == request.auth.uid
+        && request.resource.data.ownerId == resource.data.ownerId
+        && request.resource.data.plateNumber is string
+        && request.resource.data.plateNumber.size() >= 2
+        && request.resource.data.color is string
+        && request.resource.data.color.size() >= 1
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            "vehicleName", "vehicleType", "plateNumber", "color",
+            "make", "model", "photoUrl", "updatedAt"
+           ]);
+
+      // Staff, Admin, Moderator can read all vehicles
+      allow read: if isStaff() || isAdmin() || isModerator();
+    }
+
+    // ================================================================
+    // BOOKINGS
+    // ================================================================
+    match /bookings/{bookingId} {
+
+      // Customer creates online booking — status MUST start as "pending"
+      allow create: if isCustomer()
+        && request.resource.data.customerId == request.auth.uid
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.isWalkIn == false
+        && request.resource.data.status == "pending"
+        && request.resource.data.bookingDate is string
+        && request.resource.data.centerId is string
+        && request.resource.data.customerName is string
+        && request.resource.data.customerEmail is string
+        && request.resource.data.customerPhone is string
+        && request.resource.data.serviceId is string
+        && request.resource.data.serviceName is string
+        && request.resource.data.vehicleName is string
+        && request.resource.data.paymentMethod is string
+        && request.resource.data.totalAmount is number
+        && request.resource.data.totalAmount > 0;
+
+      // Customer reads their own bookings
+      allow read: if isCustomer()
+        && resource.data.customerId == request.auth.uid;
+
+      // Customer can ONLY cancel (pending/confirmed) or reschedule date (pending only)
+      allow update: if isCustomer()
+        && resource.data.customerId == request.auth.uid
+        && request.resource.data.customerId == resource.data.customerId
+        && request.resource.data.centerId == resource.data.centerId
+        && request.resource.data.totalAmount == resource.data.totalAmount
+        && request.resource.data.serviceId == resource.data.serviceId
+        && (
+          // Cancel booking
+          (
+            request.resource.data.status == "cancelled"
+            && resource.data.status in ["pending", "confirmed"]
+            && request.resource.data.diff(resource.data).affectedKeys()
+                .hasOnly(["status", "updatedAt"])
+          )
+          ||
+          // Reschedule date (only while pending)
+          (
+            resource.data.status == "pending"
+            && request.resource.data.status == resource.data.status
+            && request.resource.data.diff(resource.data).affectedKeys()
+                .hasOnly(["bookingDate", "updatedAt"])
+          )
+        );
+
+      // Staff creates walk-in bookings for their center
+      allow create: if isStaff()
+        && request.resource.data.centerId == centerId()
+        && request.resource.data.isWalkIn == true
+        && request.resource.data.totalAmount is number
+        && request.resource.data.totalAmount > 0;
+
+      // Staff reads bookings for their center
+      allow read: if isStaff()
+        && resource.data.centerId == centerId();
+
+      // Staff updates booking status only (no other fields)
+      allow update: if isStaff()
+        && resource.data.centerId == centerId()
+        && request.resource.data.centerId == resource.data.centerId
+        && request.resource.data.status in [
+            "pending", "confirmed", "in_progress", "completed", "cancelled"
+           ]
+        && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(["bookingStatus", "status", "statusNote", "updatedAt"]);
+
+      // Admin manages all bookings for their center
+      allow create: if isAdmin()
+        && request.resource.data.centerId == centerId();
+
+      allow read, update, delete: if isAdmin()
+        && resource.data.centerId == centerId();
+
+      // Moderator reads all bookings for monitoring
+      allow read: if isModerator();
+    }
+
+    // ================================================================
+    // TRANSACTIONS
+    // Note: No real payment gateway — client creates transactions directly.
+    // totalAmount vulnerability is documented; Cloud Functions are the
+    // production fix. Customer create is kept to avoid breaking the app.
+    // ================================================================
+    match /transactions/{transactionId} {
+
+      // Customer creates transaction (mock checkout flow)
+      allow create: if isCustomer()
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.amount is number
+        && request.resource.data.amount > 0
+        && request.resource.data.paymentMethod is string
+        && request.resource.data.bookingId is string
+        && request.resource.data.centerId is string
+        && request.resource.data.paymentStatus in ["pending", "completed"];
+
+      // Customer reads their own transactions
+      allow read: if isCustomer()
+        && resource.data.userId == request.auth.uid;
+
+      // Staff creates walk-in payment transactions for their center
+      allow create: if isStaff()
+        && request.resource.data.centerId == centerId()
+        && request.resource.data.amount is number
+        && request.resource.data.amount > 0;
+
+      // Staff reads transactions for their center
+      allow read: if isStaff()
+        && resource.data.centerId == centerId();
+
+      // Staff updates payment status only
+      allow update: if isStaff()
+        && resource.data.centerId == centerId()
+        && request.resource.data.paymentStatus in [
+            "pending", "completed", "failed", "refunded"
+           ]
+        && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(["paymentStatus", "updatedAt"]);
+
+      // Admin manages all transactions for their center
+      allow create: if isAdmin()
+        && request.resource.data.centerId == centerId();
+
+      allow read, update, delete: if isAdmin()
+        && resource.data.centerId == centerId();
+
+      // Moderator reads all transactions for reporting
+      allow read: if isModerator();
+    }
+
+    // ================================================================
+    // FEEDBACKS
+    // ================================================================
+    match /feedbacks/{feedbackId} {
+
+      // Customer submits feedback — immutable once created
+      allow create: if isCustomer()
+        && request.resource.data.userId == request.auth.uid
+        && request.resource.data.rating is number
+        && request.resource.data.rating >= 1
+        && request.resource.data.rating <= 5
+        && request.resource.data.status == "Pending"
+        && request.resource.data.centerId is string
+        && request.resource.data.bookingId is string;
+
+      // Customer reads only their own feedback
+      allow read: if isCustomer()
+        && resource.data.userId == request.auth.uid;
+
+      // Staff reads feedback for their center
+      allow read: if isStaff()
+        && resource.data.centerId == centerId();
+
+      // Admin reads and updates feedback status for their center
+      allow read: if isAdmin()
+        && resource.data.centerId == centerId();
+
+      allow update: if isAdmin()
+        && resource.data.centerId == centerId()
+        && request.resource.data.status in ["Pending", "Reviewed", "Resolved", "Rejected"]
+        && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(["status", "updatedAt"]);
+
+      // Moderator reads all feedback and can update status
+      allow read: if isModerator();
+
+      allow update: if isModerator()
+        && request.resource.data.status in [
+            "Pending", "Reviewed", "Resolved", "Rejected", "Escalated"
+           ]
+        && request.resource.data.diff(resource.data).affectedKeys()
+            .hasOnly(["status", "updatedAt"]);
+    }
+
+    // ================================================================
+    // SLOT LOCKS — booking capacity counters
+    //
+    // Doc ID: "{centerId}_{sanitizedBookingDateTime}"
+    // Fields: centerId (string), bookingDate (string ISO), count (int)
+    //
+    // This collection holds ONLY aggregate counts — no customer name,
+    // email, phone, or any other PII. That is what makes it safe to
+    // expose broadly: customers cannot read each other's bookings
+    // (see /bookings rules above), but they CAN read these counters
+    // to check slot availability before booking, without learning
+    // anything about who holds the other slots.
+    //
+    // Writes are restricted to single-step increments/decrements so a
+    // client can only ever move the count by exactly 1 per write —
+    // it cannot jump the counter to an arbitrary value.
+    // ================================================================
+    match /slot_locks/{lockId} {
+      allow read: if signedIn();
+
+      // First booking for a given center+slot creates the counter at 1.
+      allow create: if isCustomer()
+        && request.resource.data.centerId is string
+        && request.resource.data.bookingDate is string
+        && request.resource.data.count == 1;
+
+      // Every subsequent booking/cancel moves the count by exactly ±1.
+      allow update: if (isCustomer() || isStaff() || isAdmin())
+        && request.resource.data.centerId == resource.data.centerId
+        && request.resource.data.bookingDate == resource.data.bookingDate
+        && request.resource.data.count >= 0
+        && (
+          request.resource.data.count == resource.data.count + 1
+          || request.resource.data.count == resource.data.count - 1
+        )
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(["count"]);
+
+      allow read, write: if isModerator();
+    }
+
+    // ================================================================
+    // AUDIT LOGS — permanent, immutable record of privileged actions
+    //
+    // Written whenever an admin/moderator/staff member performs a
+    // sensitive action (delete a user, change a price, cancel a
+    // booking, etc.) — see AuditLogService in the Flutter app.
+    //
+    // There is intentionally NO "allow update" or "allow delete" rule
+    // here. Once written, an entry can never be changed or removed by
+    // anyone through the app — not even the admin who created it.
+    // This is what makes the audit trail trustworthy: if a privileged
+    // user were able to edit or delete their own log entries, the
+    // trail would be worthless as evidence in a dispute.
+    // ================================================================
+    match /audit_logs/{logId} {
+      // Any privileged role can write a log entry, but only for
+      // themselves — actorId must match the caller's own UID, so no
+      // one can forge a log entry that blames another user.
+      allow create: if (isAdmin() || isModerator() || isStaff())
+        && request.resource.data.actorId == request.auth.uid
+        && request.resource.data.action is string
+        && request.resource.data.targetType is string
+        && request.resource.data.targetId is string;
+
+      // Admin can read entries scoped to their own center.
+      allow read: if isAdmin()
+        && (!hasCenterId(resource.data) || resource.data.centerId == centerId());
+
+      // Moderator has full oversight across all centers.
+      allow read: if isModerator();
+    }
+
+    // ================================================================
+    // DEFAULT DENY — any collection not listed above is blocked
+    // ================================================================
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

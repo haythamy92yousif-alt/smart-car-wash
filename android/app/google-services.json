@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "75820495657",
+    "project_id": "smart-car-wash-772d6",
+    "storage_bucket": "smart-car-wash-772d6.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:75820495657:android:b67052f5150ea0edd8bd38",
+        "android_client_info": {
+          "package_name": "com.example.smart_car_wash"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyBM8VwXpfmA96OpaSK8-94lBVJqII89VfM"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

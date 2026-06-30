@@ -1,0 +1,1054 @@
+import 'dart:async';
+import 'package:flutter/material.dart';
+import '../auth/login_screen.dart';
+
+class StaffDashboardScreen extends StatefulWidget {
+  const StaffDashboardScreen({super.key});
+
+  @override
+  State<StaffDashboardScreen> createState() => _StaffDashboardScreenState();
+}
+
+class _StaffDashboardScreenState extends State<StaffDashboardScreen> {
+  // Live Bays state
+  final List<Map<String, dynamic>> _bays = [
+    {
+      "bayNumber": 1,
+      "vehicleName": "Tesla Model 3",
+      "status": "IN-PROGRESS", // IN-PROGRESS, READY, EMPTY
+      "serviceName": "CERAMIC GLOSS",
+      "completion": 0.65,
+      "plateNumber": "ABC-1234",
+    },
+    {
+      "bayNumber": 2,
+      "vehicleName": "Ford F-150",
+      "status": "READY",
+      "serviceName": "FULL DETAIL",
+      "completion": 1.00,
+      "plateNumber": "TRK-9901",
+    },
+    {
+      "bayNumber": 3,
+      "vehicleName": "",
+      "status": "EMPTY",
+      "serviceName": "",
+      "completion": 0.0,
+      "plateNumber": "",
+    },
+  ];
+
+  // Live Queue state
+  final List<Map<String, dynamic>> _queue = [
+    {
+      "time": "10:15 AM",
+      "customer": "Marcus Sterling",
+      "vehicle": "BMW X5",
+      "color": "SILVER",
+      "service": "CERAMIC GLOSS",
+      "status": "Queued",
+    },
+    {
+      "time": "10:30 AM",
+      "customer": "Sarah Jenkins",
+      "vehicle": "Honda CR-V",
+      "color": "WHITE",
+      "service": "EXPRESS WASH",
+      "status": "Queued",
+    },
+    {
+      "time": "09:45 AM",
+      "customer": "David Chen",
+      "vehicle": "Audi A4",
+      "color": "BLACK",
+      "service": "FULL DETAIL",
+      "status": "Completed",
+    },
+  ];
+
+  // Transaction billing panel state
+  String _selectedPackage = "Ceramic Gold";
+  double _packagePrice = 45.00;
+  final List<String> _selectedAddons = ["Tire Shine"];
+
+  // Available packages & add-ons
+  final List<Map<String, dynamic>> _packages = [
+    {"name": "Express Eco", "desc": "Wash & Dry - 15m", "price": 18.00, "hasStar": false},
+    {"name": "Ceramic Gold", "desc": "Full Shield - 30m", "price": 45.00, "hasStar": true},
+    {"name": "Full Detail", "desc": "Int/Ext Deep Clean - 90m", "price": 120.00, "hasStar": false},
+  ];
+
+  final Map<String, double> _addonsPriceList = {
+    "Tire Shine": 5.00,
+    "Rain Repellent": 8.00,
+    "Interior Scents": 3.00,
+  };
+
+  void _selectPackage(String name, double price) {
+    setState(() {
+      _selectedPackage = name;
+      _packagePrice = price;
+    });
+  }
+
+  void _toggleAddon(String name) {
+    setState(() {
+      if (_selectedAddons.contains(name)) {
+        _selectedAddons.remove(name);
+      } else {
+        _selectedAddons.add(name);
+      }
+    });
+  }
+
+  void _clearTransaction() {
+    setState(() {
+      _selectedPackage = "Express Eco";
+      _packagePrice = 18.00;
+      _selectedAddons.clear();
+    });
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text("Transaction cart cleared."),
+        backgroundColor: Color(0xFF64748B),
+      ),
+    );
+  }
+
+  void _processPayment() {
+    double total = _packagePrice;
+    for (var addon in _selectedAddons) {
+      total += _addonsPriceList[addon] ?? 0.0;
+    }
+    double tax = total * 0.08;
+    double finalTotal = total + tax;
+
+    showDialog(
+      context: context,
+      builder: (context) => AlertDialog(
+        backgroundColor: Colors.white,
+        title: const Text("Transaction Receipt", style: TextStyle(fontWeight: FontWeight.bold)),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text("Package: $_selectedPackage (\$${_packagePrice.toStringAsFixed(2)})"),
+            if (_selectedAddons.isNotEmpty) ...[
+              const SizedBox(height: 8),
+              const Text("Add-ons:", style: TextStyle(fontWeight: FontWeight.bold)),
+              ..._selectedAddons.map((addon) => Text(" • $addon (+\$${_addonsPriceList[addon]?.toStringAsFixed(2)})")),
+            ],
+            const Divider(height: 20),
+            Text("Subtotal: \$${total.toStringAsFixed(2)}"),
+            Text("Tax (8%): \$${tax.toStringAsFixed(2)}"),
+            const SizedBox(height: 8),
+            Text(
+              "Total Due: \$${finalTotal.toStringAsFixed(2)}",
+              style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16, color: Color(0xFF0F172A)),
+            ),
+          ],
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text("CANCEL", style: TextStyle(color: Color(0xFF64748B))),
+          ),
+          ElevatedButton(
+            onPressed: () {
+              Navigator.pop(context);
+              setState(() {
+                // Clear cart after success
+                _selectedPackage = "Express Eco";
+                _packagePrice = 18.00;
+                _selectedAddons.clear();
+              });
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(
+                  content: Text("Payment Processed Successfully! Print receipt sent."),
+                  backgroundColor: Color(0xFF16A34A),
+                ),
+              );
+            },
+            style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF0F172A), foregroundColor: Colors.white),
+            child: const Text("CONFIRM & PRINT"),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _releaseBay(int bayIndex) {
+    setState(() {
+      String vehicle = _bays[bayIndex]["vehicleName"];
+      _bays[bayIndex]["status"] = "EMPTY";
+      _bays[bayIndex]["vehicleName"] = "";
+      _bays[bayIndex]["serviceName"] = "";
+      _bays[bayIndex]["completion"] = 0.0;
+      _bays[bayIndex]["plateNumber"] = "";
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text("Bay ${bayIndex + 1}: Released vehicle '$vehicle'."),
+          backgroundColor: const Color(0xFF0F172A),
+        ),
+      );
+    });
+  }
+
+  void _startWash(int queueIndex) {
+    // Find empty bay
+    int emptyBayIndex = _bays.indexWhere((b) => b["status"] == "EMPTY");
+    if (emptyBayIndex == -1) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text("Warning: All wash bays are currently occupied! Release a vehicle first."),
+          backgroundColor: Color(0xFFDC2626),
+        ),
+      );
+      return;
+    }
+
+    setState(() {
+      final item = _queue[queueIndex];
+      _bays[emptyBayIndex]["status"] = "IN-PROGRESS";
+      _bays[emptyBayIndex]["vehicleName"] = item["vehicle"];
+      _bays[emptyBayIndex]["serviceName"] = item["service"];
+      _bays[emptyBayIndex]["completion"] = 0.05; // starts progress
+      _bays[emptyBayIndex]["plateNumber"] = "PL-${item['customer'].toString().substring(0, 3).toUpperCase()}";
+
+      // remove from active queue or change status
+      _queue[queueIndex]["status"] = "In-Progress";
+
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text("Bay ${emptyBayIndex + 1}: Started wash for ${item['customer']}'s ${item['vehicle']}."),
+          backgroundColor: const Color(0xFF16A34A),
+        ),
+      );
+    });
+  }
+
+  void _addNewWalkin() {
+    String customer = '';
+    String vehicleName = '';
+    String service = 'EXPRESS WASH';
+
+    showDialog(
+      context: context,
+      builder: (context) {
+        return StatefulBuilder(
+          builder: (context, setDialogState) {
+            return AlertDialog(
+              backgroundColor: Colors.white,
+              title: const Text("New Walk-in Booking", style: TextStyle(fontWeight: FontWeight.bold)),
+              content: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextField(
+                    decoration: const InputDecoration(labelText: "Customer Name"),
+                    onChanged: (val) => customer = val,
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    decoration: const InputDecoration(labelText: "Vehicle Model"),
+                    onChanged: (val) => vehicleName = val,
+                  ),
+                  const SizedBox(height: 8),
+                  DropdownButtonFormField<String>(
+                    value: service,
+                    decoration: const InputDecoration(labelText: "Wash Service"),
+                    items: const [
+                      DropdownMenuItem(value: "EXPRESS WASH", child: Text("Express Wash")),
+                      DropdownMenuItem(value: "CERAMIC GLOSS", child: Text("Ceramic Gloss")),
+                      DropdownMenuItem(value: "FULL DETAIL", child: Text("Full Detail")),
+                    ],
+                    onChanged: (val) {
+                      if (val != null) {
+                        setDialogState(() {
+                          service = val;
+                        });
+                      }
+                    },
+                  ),
+                ],
+              ),
+              actions: [
+                TextButton(
+                  onPressed: () => Navigator.pop(context),
+                  child: const Text("CANCEL", style: TextStyle(color: Color(0xFF64748B))),
+                ),
+                ElevatedButton(
+                  onPressed: () {
+                    if (customer.isNotEmpty && vehicleName.isNotEmpty) {
+                      setState(() {
+                        _queue.insert(0, {
+                          "time": "${DateTime.now().hour}:${DateTime.now().minute.toString().padLeft(2, '0')} AM",
+                          "customer": customer,
+                          "vehicle": vehicleName,
+                          "color": "GRAY",
+                          "service": service,
+                          "status": "Queued",
+                        });
+                      });
+                      Navigator.pop(context);
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text("Walk-in vehicle '$vehicleName' queued."),
+                          backgroundColor: const Color(0xFF16A34A),
+                        ),
+                      );
+                    }
+                  },
+                  style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF0F172A), foregroundColor: Colors.white),
+                  child: const Text("QUEUE VEHICLE"),
+                ),
+              ],
+            );
+          },
+        );
+      },
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    // Calculate live totals
+    double subtotal = _packagePrice;
+    for (var addon in _selectedAddons) {
+      subtotal += _addonsPriceList[addon] ?? 0.0;
+    }
+    double tax = subtotal * 0.08;
+    double totalDue = subtotal + tax;
+
+    return Scaffold(
+      backgroundColor: const Color(0xFFF1F5F9),
+      body: Row(
+        children: [
+          _buildLeftSidebar(),
+          Expanded(
+            child: Column(
+              children: [
+                _buildTopBar(),
+                Expanded(
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      // Middle Main panel
+                      Expanded(
+                        flex: 3,
+                        child: SingleChildScrollView(
+                          padding: const EdgeInsets.all(24),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              _buildHeader(),
+                              const SizedBox(height: 24),
+                              _buildBaysRow(),
+                              const SizedBox(height: 24),
+                              _buildQueueSection(),
+                            ],
+                          ),
+                        ),
+                      ),
+                      // Right Billing panel
+                      _buildRightBillingPanel(subtotal, tax, totalDue),
+                    ],
+                  ),
+                ),
+                _buildBottomStatusBar(),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildLeftSidebar() {
+    return Container(
+      width: 200,
+      decoration: const BoxDecoration(
+        color: Color(0xFFF8FAFC),
+        border: Border(right: BorderSide(color: Color(0xFFE2E8F0))),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          const Padding(
+            padding: EdgeInsets.fromLTRB(20, 24, 20, 28),
+            child: Row(
+              children: [
+                Icon(Icons.waves, color: Color(0xFF38BDF8), size: 24),
+                SizedBox(width: 8),
+                Text(
+                  "CarWash",
+                  style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Color(0xFF0F172A)),
+                ),
+              ],
+            ),
+          ),
+          _buildSidebarItem(icon: Icons.analytics_outlined, label: "Analytics", active: false),
+          _buildSidebarItem(icon: Icons.calendar_today_outlined, label: "Bookings", active: true),
+          _buildSidebarItem(icon: Icons.settings_outlined, label: "Settings", active: false),
+          const Spacer(),
+          const Divider(height: 1, color: Color(0xFFE2E8F0)),
+          const SizedBox(height: 8),
+          _buildSidebarItem(icon: Icons.help_outline, label: "Support", active: false),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 12.0, vertical: 3.0),
+            child: InkWell(
+              onTap: () {
+                Navigator.pushReplacement(context, MaterialPageRoute(builder: (_) => const LoginScreen()));
+              },
+              borderRadius: BorderRadius.circular(6),
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                child: const Row(
+                  children: [
+                    Icon(Icons.logout, size: 18, color: Color(0xFF475569)),
+                    SizedBox(width: 10),
+                    Text("Sign Out", style: TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: Color(0xFF475569))),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 16),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildSidebarItem({required IconData icon, required String label, required bool active}) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 12.0, vertical: 3.0),
+      child: InkWell(
+        onTap: () {},
+        borderRadius: BorderRadius.circular(6),
+        child: Container(
+          decoration: BoxDecoration(
+            color: active ? const Color(0xFF38BDF8) : Colors.transparent,
+            borderRadius: BorderRadius.circular(6),
+          ),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          child: Row(
+            children: [
+              Icon(icon, size: 18, color: active ? Colors.white : const Color(0xFF475569)),
+              const SizedBox(width: 10),
+              Text(
+                label,
+                style: TextStyle(
+                  fontSize: 12,
+                  fontWeight: active ? FontWeight.w600 : FontWeight.w500,
+                  color: active ? Colors.white : const Color(0xFF475569),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildTopBar() {
+    return Container(
+      height: 56,
+      color: Colors.white,
+      padding: const EdgeInsets.symmetric(horizontal: 24),
+      child: Row(
+        children: [
+          Expanded(
+            child: Container(
+              height: 36,
+              decoration: BoxDecoration(
+                color: const Color(0xFFF1F5F9),
+                borderRadius: BorderRadius.circular(6),
+                border: Border.all(color: const Color(0xFFE2E8F0)),
+              ),
+              child: const Row(
+                children: [
+                  SizedBox(width: 12),
+                  Icon(Icons.search, size: 16, color: Color(0xFF94A3B8)),
+                  SizedBox(width: 8),
+                  Text("Search customer or license plate...", style: TextStyle(color: Color(0xFF94A3B8), fontSize: 13)),
+                ],
+              ),
+            ),
+          ),
+          const SizedBox(width: 24),
+          IconButton(icon: const Icon(Icons.notifications_none, color: Color(0xFF0F172A), size: 20), onPressed: () {}),
+          IconButton(icon: const Icon(Icons.help_outline, color: Color(0xFF0F172A), size: 20), onPressed: () {}),
+          const SizedBox(width: 12),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+            decoration: BoxDecoration(
+              color: const Color(0xFFF1F5F9),
+              borderRadius: BorderRadius.circular(20),
+            ),
+            child: const Row(
+              children: [
+                CircleAvatar(
+                  radius: 12,
+                  backgroundColor: Color(0xFF334155),
+                  child: Icon(Icons.person, color: Colors.white, size: 14),
+                ),
+                SizedBox(width: 8),
+                Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    Text("Admin Moderator", style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF0F172A))),
+                    Text("STATION 04", style: TextStyle(fontSize: 8, color: Color(0xFF64748B), fontWeight: FontWeight.w600)),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildHeader() {
+    return Row(
+      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+      children: [
+        const Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              "Queue Management",
+              style: TextStyle(fontSize: 26, fontWeight: FontWeight.bold, color: Color(0xFF0F172A)),
+            ),
+            SizedBox(height: 6),
+            Text(
+              "Live operations control for Main Street Location.",
+              style: TextStyle(fontSize: 13, color: Color(0xFF64748B)),
+            ),
+          ],
+        ),
+        ElevatedButton.icon(
+          onPressed: _addNewWalkin,
+          icon: const Icon(Icons.add, size: 16),
+          label: const Text("New Walk-in", style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+          style: ElevatedButton.styleFrom(
+            backgroundColor: const Color(0xFF0E7490),
+            foregroundColor: Colors.white,
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
+            elevation: 0,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildBaysRow() {
+    return Row(
+      children: [
+        for (int i = 0; i < _bays.length; i++) ...[
+          Expanded(child: _buildBayCard(i)),
+          if (i < _bays.length - 1) const SizedBox(width: 16),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildBayCard(int index) {
+    final bay = _bays[index];
+    final String status = bay["status"];
+
+    if (status == "EMPTY") {
+      return Container(
+        height: 180,
+        decoration: BoxDecoration(
+          color: Colors.white.withOpacity(0.5),
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: const Color(0xFFE2E8F0), style: BorderStyle.solid),
+        ),
+        child: const Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(Icons.door_sliding_outlined, color: Color(0xFF94A3B8), size: 36),
+            SizedBox(height: 12),
+            Text("Bay 3 Empty", style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: Color(0xFF64748B))),
+            SizedBox(height: 4),
+            Text("Available for next vehicle", style: TextStyle(fontSize: 11, color: Color(0xFF94A3B8))),
+          ],
+        ),
+      );
+    }
+
+    final bool isReady = status == "READY";
+    final double completion = bay["completion"];
+
+    return Container(
+      height: 180,
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                "BAY ${bay['bayNumber']}",
+                style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF64748B)),
+              ),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+                decoration: BoxDecoration(
+                  color: isReady ? const Color(0xFFDCFCE7) : const Color(0xFFE0F2FE),
+                  borderRadius: BorderRadius.circular(12),
+                ),
+                child: Text(
+                  status,
+                  style: TextStyle(
+                    fontSize: 9,
+                    fontWeight: FontWeight.bold,
+                    color: isReady ? const Color(0xFF166534) : const Color(0xFF0369A1),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                bay["vehicleName"],
+                style: const TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Color(0xFF0F172A)),
+              ),
+              const SizedBox(height: 4),
+              Row(
+                children: [
+                  const Icon(Icons.local_car_wash_outlined, size: 14, color: Color(0xFF38BDF8)),
+                  const SizedBox(width: 6),
+                  Text(
+                    bay["serviceName"],
+                    style: const TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF0E7490)),
+                  ),
+                ],
+              ),
+            ],
+          ),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  const Text("COMPLETION", style: TextStyle(fontSize: 9, fontWeight: FontWeight.bold, color: Color(0xFF94A3B8))),
+                  Text("${(completion * 100).toInt()}%", style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Color(0xFF0F172A))),
+                ],
+              ),
+              const SizedBox(height: 6),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(4),
+                child: LinearProgressIndicator(
+                  value: completion,
+                  backgroundColor: const Color(0xFFE2E8F0),
+                  valueColor: AlwaysStoppedAnimation<Color>(isReady ? const Color(0xFF10B981) : const Color(0xFF38BDF8)),
+                  minHeight: 6,
+                ),
+              ),
+            ],
+          ),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Text(
+                "PLATE: ${bay['plateNumber']}",
+                style: const TextStyle(fontSize: 11, color: Color(0xFF64748B), fontWeight: FontWeight.w500),
+              ),
+              isReady
+                  ? TextButton(
+                      onPressed: () => _releaseBay(index),
+                      style: TextButton.styleFrom(
+                        backgroundColor: const Color(0xFF0E7490),
+                        foregroundColor: Colors.white,
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
+                      ),
+                      child: const Text("Release", style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                    )
+                  : const Text("Details", style: TextStyle(fontSize: 11, color: Color(0xFF0E7490), fontWeight: FontWeight.bold)),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildQueueSection() {
+    int activeCount = _queue.where((q) => q["status"] == "Queued" || q["status"] == "In-Progress").length;
+
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: const Color(0xFFE2E8F0)),
+      ),
+      child: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.all(16),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              children: [
+                const Text("Upcoming Queue", style: TextStyle(fontSize: 15, fontWeight: FontWeight.bold, color: Color(0xFF0F172A))),
+                Row(
+                  children: [
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                      decoration: BoxDecoration(color: const Color(0xFFE0F2FE), borderRadius: BorderRadius.circular(4)),
+                      child: Text("$activeCount ACTIVE", style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Color(0xFF0369A1))),
+                    ),
+                    const SizedBox(width: 8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                      decoration: BoxDecoration(color: const Color(0xFFF1F5F9), borderRadius: BorderRadius.circular(4)),
+                      child: Text("${_queue.length} TOTAL", style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Color(0xFF475569))),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+          const Divider(height: 1, color: Color(0xFFE2E8F0)),
+          Container(
+            color: const Color(0xFFF8FAFC),
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+            child: const Row(
+              children: [
+                Expanded(flex: 1, child: Text("TIME", style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Color(0xFF64748B)))),
+                Expanded(flex: 2, child: Text("CUSTOMER", style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Color(0xFF64748B)))),
+                Expanded(flex: 2, child: Text("VEHICLE", style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Color(0xFF64748B)))),
+                Expanded(flex: 2, child: Text("SERVICE", style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Color(0xFF64748B)))),
+                Expanded(flex: 2, child: Text("STATUS", style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Color(0xFF64748B)))),
+                Expanded(flex: 2, child: Align(alignment: Alignment.centerRight, child: Text("ACTIONS", style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Color(0xFF64748B))))),
+              ],
+            ),
+          ),
+          ListView.separated(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            itemCount: _queue.length,
+            separatorBuilder: (context, index) => const Divider(height: 1, color: Color(0xFFF1F5F9)),
+            itemBuilder: (context, index) {
+              final q = _queue[index];
+              final String status = q["status"];
+
+              Color statusBg, statusFg;
+              if (status == "Queued") {
+                statusBg = const Color(0xFFFEF9C3); statusFg = const Color(0xFF854D0E);
+              } else if (status == "In-Progress") {
+                statusBg = const Color(0xFFE0F2FE); statusFg = const Color(0xFF0369A1);
+              } else {
+                statusBg = const Color(0xFFDCFCE7); statusFg = const Color(0xFF166534);
+              }
+
+              return Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 14),
+                child: Row(
+                  children: [
+                    Expanded(
+                      flex: 1,
+                      child: Text(q["time"], style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w500, color: Color(0xFF475569))),
+                    ),
+                    Expanded(
+                      flex: 2,
+                      child: Text(q["customer"], style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: Color(0xFF0F172A))),
+                    ),
+                    Expanded(
+                      flex: 2,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(q["vehicle"], style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: Color(0xFF334155))),
+                          Text("#${q['color']}", style: const TextStyle(fontSize: 9, color: Color(0xFF94A3B8), fontWeight: FontWeight.w500)),
+                        ],
+                      ),
+                    ),
+                    Expanded(
+                      flex: 2,
+                      child: Row(
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                            decoration: BoxDecoration(color: const Color(0xFFE0F2FE), borderRadius: BorderRadius.circular(4)),
+                            child: Text(q["service"], style: const TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Color(0xFF0369A1))),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Expanded(
+                      flex: 2,
+                      child: Row(
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                            decoration: BoxDecoration(color: statusBg, borderRadius: BorderRadius.circular(12)),
+                            child: Text(status, style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: statusFg)),
+                          ),
+                        ],
+                      ),
+                    ),
+                    Expanded(
+                      flex: 2,
+                      child: Align(
+                        alignment: Alignment.centerRight,
+                        child: status == "Queued"
+                            ? ElevatedButton(
+                                onPressed: () => _startWash(index),
+                                style: ElevatedButton.styleFrom(
+                                  backgroundColor: const Color(0xFF0E7490),
+                                  foregroundColor: Colors.white,
+                                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(4)),
+                                  elevation: 0,
+                                ),
+                                child: const Text("Start Wash", style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold)),
+                              )
+                            : Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                                decoration: BoxDecoration(color: const Color(0xFFE2E8F0), borderRadius: BorderRadius.circular(4)),
+                                child: Text(
+                                  status == "In-Progress" ? "Washing" : "Completed",
+                                  style: const TextStyle(fontSize: 11, color: Color(0xFF94A3B8), fontWeight: FontWeight.bold),
+                                ),
+                              ),
+                      ),
+                    ),
+                  ],
+                ),
+              );
+            },
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildRightBillingPanel(double subtotal, double tax, double totalDue) {
+    return Container(
+      width: 320,
+      decoration: const BoxDecoration(
+        color: Colors.white,
+        border: Border(left: BorderSide(color: Color(0xFFE2E8F0))),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // Quick Service Select title
+          const Padding(
+            padding: EdgeInsets.fromLTRB(20, 24, 20, 14),
+            child: Text("QUICK SERVICE SELECT", style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF64748B), letterSpacing: 0.8)),
+          ),
+          // Package buttons list
+          Expanded(
+            child: ListView(
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              children: [
+                ..._packages.map((pkg) {
+                  final String name = pkg["name"];
+                  final bool isSelected = _selectedPackage == name;
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: InkWell(
+                      onTap: () => _selectPackage(name, pkg["price"]),
+                      borderRadius: BorderRadius.circular(8),
+                      child: Container(
+                        padding: const EdgeInsets.all(14),
+                        decoration: BoxDecoration(
+                          color: isSelected ? const Color(0xFFF0FDF4) : Colors.white,
+                          border: Border.all(color: isSelected ? const Color(0xFF10B981) : const Color(0xFFE2E8F0), width: isSelected ? 2 : 1),
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    children: [
+                                      Text(name, style: const TextStyle(fontSize: 13, fontWeight: FontWeight.bold, color: Color(0xFF0F172A))),
+                                      if (pkg["hasStar"]) ...[
+                                        const SizedBox(width: 4),
+                                        const Icon(Icons.star, color: Colors.orange, size: 14),
+                                      ],
+                                    ],
+                                  ),
+                                  const SizedBox(height: 4),
+                                  Text(pkg["desc"], style: const TextStyle(fontSize: 10, color: Color(0xFF64748B))),
+                                ],
+                              ),
+                            ),
+                            Text("\$${(pkg['price'] as double).toStringAsFixed(2)}", style: const TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: Color(0xFF0F172A))),
+                          ],
+                        ),
+                      ),
+                    ),
+                  );
+                }),
+                const SizedBox(height: 12),
+                // Add-ons title
+                const Text("ADD-ONS", style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Color(0xFF64748B), letterSpacing: 0.8)),
+                const SizedBox(height: 10),
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: _addonsPriceList.keys.map((addon) {
+                    final bool isSelected = _selectedAddons.contains(addon);
+                    final double price = _addonsPriceList[addon]!;
+                    return FilterChip(
+                      label: Text("$addon (+\$${price.toInt()})", style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: isSelected ? Colors.white : const Color(0xFF475569))),
+                      selected: isSelected,
+                      onSelected: (_) => _toggleAddon(addon),
+                      selectedColor: const Color(0xFF0E7490),
+                      backgroundColor: const Color(0xFFF1F5F9),
+                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20), side: BorderSide.none),
+                      showCheckmark: false,
+                    );
+                  }).toList(),
+                ),
+              ],
+            ),
+          ),
+          // Current Transaction checkout card
+          Container(
+            padding: const EdgeInsets.all(20),
+            decoration: const BoxDecoration(
+              color: Color(0xFF1E293B),
+              borderRadius: BorderRadius.vertical(top: Radius.circular(16)),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    const Text("CURRENT TRANSACTION", style: TextStyle(fontSize: 11, fontWeight: FontWeight.bold, color: Colors.white70, letterSpacing: 0.8)),
+                    IconButton(
+                      icon: const Icon(Icons.delete_outline, color: Colors.redAccent, size: 18),
+                      onPressed: _clearTransaction,
+                      constraints: const BoxConstraints(),
+                      padding: EdgeInsets.zero,
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text("$_selectedPackage Package", style: const TextStyle(fontSize: 12, color: Colors.white)),
+                    Text("\$${_packagePrice.toStringAsFixed(2)}", style: const TextStyle(fontSize: 12, color: Colors.white)),
+                  ],
+                ),
+                for (var addon in _selectedAddons) ...[
+                  const SizedBox(height: 6),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text("$addon Add-on", style: const TextStyle(fontSize: 11, color: Colors.white70)),
+                      Text("+\$${_addonsPriceList[addon]?.toStringAsFixed(2)}", style: const TextStyle(fontSize: 11, color: Colors.white70)),
+                    ],
+                  ),
+                ],
+                const SizedBox(height: 6),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    const Text("Tax (8%)", style: TextStyle(fontSize: 11, color: Colors.white70)),
+                    Text("\$${tax.toStringAsFixed(2)}", style: const TextStyle(fontSize: 11, color: Colors.white70)),
+                  ],
+                ),
+                const Divider(height: 20, color: Colors.white24),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    const Text("Total Due", style: TextStyle(fontSize: 14, fontWeight: FontWeight.bold, color: Colors.white)),
+                    Text(
+                      "\$${totalDue.toStringAsFixed(2)}",
+                      style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold, color: Color(0xFF38BDF8)),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 16),
+                Row(
+                  children: [
+                    Expanded(
+                      child: OutlinedButton(
+                        onPressed: () {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(content: Text("Card Reader Initialized... Tap Card.")),
+                          );
+                        },
+                        style: OutlinedButton.styleFrom(
+                          side: const BorderSide(color: Colors.white24),
+                          foregroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
+                        ),
+                        child: const Text("CARD", style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: ElevatedButton(
+                        onPressed: _processPayment,
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: const Color(0xFF38BDF8),
+                          foregroundColor: const Color(0xFF0F172A),
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(6)),
+                          elevation: 0,
+                        ),
+                        child: const Text("PROCESS", style: TextStyle(fontSize: 12, fontWeight: FontWeight.bold)),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildBottomStatusBar() {
+    return Container(
+      height: 28,
+      color: const Color(0xFF0F172A),
+      padding: const EdgeInsets.symmetric(horizontal: 20),
+      child: const Row(
+        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+        children: [
+          Row(
+            children: [
+              Icon(Icons.circle, size: 8, color: Color(0xFF10B981)),
+              SizedBox(width: 6),
+              Text(
+                "TERMINAL ACTIVE  •  IP: 192.168.1.44",
+                style: TextStyle(fontSize: 9, color: Colors.white70, fontWeight: FontWeight.bold, letterSpacing: 0.5),
+              ),
+            ],
+          ),
+          Text(
+            "SHIFT: AM-01  •  UPTIME: 04:32:11",
+            style: TextStyle(fontSize: 9, color: Colors.white70, fontWeight: FontWeight.bold, letterSpacing: 0.5),
+          ),
+        ],
+      ),
+    );
+  }
+}

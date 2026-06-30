@@ -1,0 +1,26 @@
+{
+  "storage": {
+    "rules": "storage.rules"
+  },
+  "flutter": {
+    "platforms": {
+      "android": {
+        "default": {
+          "projectId": "smart-car-wash-772d6",
+          "appId": "1:75820495657:android:b67052f5150ea0edd8bd38",
+          "fileOutput": "android/app/google-services.json"
+        }
+      },
+      "dart": {
+        "lib/firebase_options.dart": {
+          "projectId": "smart-car-wash-772d6",
+          "configurations": {
+            "android": "1:75820495657:android:b67052f5150ea0edd8bd38",
+            "ios": "1:75820495657:ios:c505ef7cc2834730d8bd38",
+            "web": "1:75820495657:web:a57c213fe0ef1a4ad8bd38"
+          }
+        }
+      }
+    }
+  }
+}

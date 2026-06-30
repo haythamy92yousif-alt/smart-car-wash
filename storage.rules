@@ -1,0 +1,82 @@
+rules_version = '2';
+
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    // ================================================================
+    // HELPER FUNCTIONS
+    // ================================================================
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    // Validates the uploaded file is an image under 5 MB.
+    // Storage rules cannot call Firestore, so size + MIME type are the
+    // only server-side checks available here.
+    function isValidImage() {
+      return request.resource.size  <= 5 * 1024 * 1024
+          && request.resource.contentType.matches('image/.*');
+    }
+
+    // Validates an existing file is an image (for read/delete guards).
+    function isImage() {
+      return resource.contentType.matches('image/.*');
+    }
+
+    // ================================================================
+    // PROFILE IMAGES
+    // Path: profile_images/{userId}.jpg
+    //
+    // StorageService writes: _storage.ref().child('profile_images').child('$userId.jpg')
+    //
+    // - Any authenticated user can read (needed for displaying avatars
+    //   in dashboards and booking records).
+    // - Only the owner can write their own file. The filename is
+    //   "{uid}.{ext}", so we verify the name starts with the caller's UID.
+    //   This prevents user A from overwriting user B's profile image.
+    // ================================================================
+    match /profile_images/{fileName} {
+      allow read: if isSignedIn() && isImage();
+
+      allow write: if isSignedIn()
+          && fileName.matches(request.auth.uid + '\\.[a-zA-Z]+')
+          && isValidImage();
+
+      allow delete: if isSignedIn()
+          && fileName.matches(request.auth.uid + '\\.[a-zA-Z]+');
+    }
+
+    // ================================================================
+    // CENTER IMAGES
+    // Path: center_images/{centerId}.jpg
+    //
+    // - Read is open to any authenticated user (center logos appear
+    //   on the booking screen and customer dashboard).
+    // - Write and delete are DISABLED until Firebase Custom Claims
+    //   are implemented. Storage rules cannot query Firestore roles,
+    //   so there is no safe way to restrict writes to admin/moderator
+    //   only without Custom Claims. Allowing any authenticated user
+    //   to write would let customers overwrite center logos.
+    //
+    //   Migration path:
+    //   1. Add a "role" Custom Claim when creating staff/admin accounts.
+    //   2. Replace `allow write: if false` with:
+    //        allow write: if request.auth.token.role == 'admin'
+    //                      || request.auth.token.role == 'moderator';
+    // ================================================================
+    match /center_images/{fileName} {
+      allow read:         if isSignedIn() && isImage();
+      allow write, delete: if false;
+    }
+
+    // ================================================================
+    // DEFAULT DENY
+    // Any path not explicitly matched above is blocked completely.
+    // This covers any future paths that are added without rules.
+    // ================================================================
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+  }
+}
